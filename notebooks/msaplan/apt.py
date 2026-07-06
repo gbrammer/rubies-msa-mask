@@ -790,8 +790,13 @@ class ShutterTable():
             fig = self.plot_slitlets(att=att, grating=True)
             fig.savefig(f'{self.pointing_name}_{grating}.png')
 
+        if grating.lower() == "prism":
+            selected_subset = self.ok_prism & (self.priority != 11)
+        else:
+            selected_subset = self.ok_grating & (self.priority != 11)
+
         _ = make_plan_json(
-            self.shutter_table[self.ok_grating & (self.priority != 11)], 
+            self.shutter_table[selected_subset],
             name=f'{self.pointing_name}_{grating}',
             prism_sel=(grating.lower() == "prism"),
             grating=grating,
