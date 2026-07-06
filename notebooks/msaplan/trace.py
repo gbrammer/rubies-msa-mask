@@ -664,7 +664,9 @@ class EmpiricalTrace:
                 pj = coarse_grating_paths[j]
                 for k in [0, 1]:
                     if (pi[k] is not None) & (pj[k] is not None):
-                        grating_olap[i, j] |= pi[k].intersects_path(pj[k])
+                        grating_olap[i, j] |= pi[k].intersects_path(
+                            pj[k], filled=True
+                        )
                         grating_olap[j, i] |= grating_olap[i, j]
 
         # Stuck open shutters
@@ -680,7 +682,9 @@ class EmpiricalTrace:
             for pj in so_grating_paths:
                 for k in [0, 1]:
                     if (pi[k] is not None) & (pj[k] is not None):
-                        stuck_olap[i] |= pi[k].intersects_path(pj[k])
+                        stuck_olap[i] |= pi[k].intersects_path(
+                            pj[k], filled=True
+                        )
 
         self.grating_paths = grating_paths
         self.coarse_grating_paths = coarse_grating_paths
