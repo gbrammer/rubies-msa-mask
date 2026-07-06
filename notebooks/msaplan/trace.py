@@ -34,6 +34,38 @@ def wscale_(waves, w0, wlim):
     return ww
 
 
+def closed_trace_path(xtrace, ytrace, ypad, xpad=None, **kwargs):
+    """
+    Make a closed path for a trace
+
+    Parameters
+    ----------
+    xtrace, ytrace : array-like
+        1D trace
+
+    ypad : float
+        Half-height of the 2D trace path
+
+    Returns
+    -------
+    closed_path : None, `matplotlib.path.Path`
+        2D trace path
+    """
+    if (len(xtrace) == 0) | (len(ytrace) == 0):
+        return None
+
+    closed_path = Path(
+        np.array([
+            np.hstack([xtrace, xtrace[::-1], xtrace[0]]),
+            np.hstack([
+                ytrace - ypad, (ytrace + ypad)[::-1], (ytrace - ypad)[0]
+            ])
+        ]).T
+    )
+
+    return closed_path
+
+
 class PrismTrace:
     """
     Helper function for getting the *rough* trace as a function of wavelength for
@@ -282,14 +314,20 @@ class PrismTrace:
             shutter_row=shutter_row,
             shutter_column=shutter_column + 1,
         )
-        drowm, dcolm, rowi, coli, upper, traces = self.get_trace(waves=waves, **args)
+
+        drowm, dcolm, rowi, coli, upper, traces = self.get_trace(
+            waves=waves, **args
+        )
 
         args = dict(
             shutter_quadrant=shutter_quadrant,
             shutter_row=shutter_row,
             shutter_column=shutter_column - 1,
         )
-        drowm, dcolm, rowi, coli, lower, traces = self.get_trace(waves=waves, **args)
+
+        drowm, dcolm, rowi, coli, lower, traces = self.get_trace(
+            waves=waves, **args
+        )
 
         pa = []
         for i, tr in enumerate(upper):
@@ -297,22 +335,15 @@ class PrismTrace:
                 dy = (upper[i][1] - lower[i][1]) / 4
                 y0 = (upper[i][1] + lower[i][1]) / 2.0
                 px = upper[i][0]
+
                 if (px.min() > 2048) | (px.max() < 0):
                     pai = None
                 else:
-                    pai = Path(
-                        np.array(
-                            [
-                                np.append(px, px[::-1]),
-                                np.append(
-                                    y0 + (1 + 2 * pad) * dy - 0.5,
-                                    (y0 - (1 + 2 * pad) * dy + 0.5)[::-1],
-                                ),
-                            ]
-                        ).T
-                    )
+                    pai = closed_trace_path(px, y0, (1 + 2 * pad) * dy - 0.5)
+
                     test = (px > 0) & (px < 2048)
                     pai.frac = test.sum() / len(test)
+
             else:
                 pai = None
 
@@ -575,15 +606,11 @@ class EmpiricalTrace:
                 else:
                     pad_i = default_pad
 
-                grating_paths[j][i] = Path(
-                    np.array(
-                        [
-                            np.append(xdet, xdet[::-1]),
-                            np.append(ydet - pad_i, ydet[::-1] + pad_i),
-                        ]
-                    ).T
+                grating_paths[j][i] = closed_trace_path(
+                    xdet, ydet, pad_i
                 )
 
+                ##### Coarse paths for faster overlap calculation
                 # xp = np.arange(int(row['x_min']), int(row['x_max']), cstep)
                 xp = np.linspace(row["x_min"], row["x_max"], ncoarse)
 
@@ -597,15 +624,11 @@ class EmpiricalTrace:
                 xdet = row["sltstrt1"] - 1 + xp
                 ydet = row["sltstrt2"] - 1 + dy
 
-                coarse_grating_paths[j][i] = Path(
-                    np.array(
-                        [
-                            np.append(xdet, xdet[::-1]),
-                            np.append(ydet - pad_i, ydet[::-1] + pad_i),
-                        ]
-                    ).T
+                coarse_grating_paths[j][i] = closed_trace_path(
+                    xdet, ydet, pad_i
                 )
 
+            ##### Stuck-open paths
             for j in range(No):
                 row = self.stab.smask.stuck_open_table[j]
                 try:
@@ -623,15 +646,8 @@ class EmpiricalTrace:
                 xdet = row["sltstrt1"] - 1 + xp
                 ydet = row["sltstrt2"] - 1 + dy
 
-                so_grating_paths[j][i] = Path(
-                    np.array(
-                        [
-                            np.append(xdet, xdet[::-1]),
-                            np.append(
-                                ydet - stuck_open_pad, ydet[::-1] + stuck_open_pad
-                            ),
-                        ]
-                    ).T
+                so_grating_paths[j][i] = closed_trace_path(
+                    xdet, ydet, stuck_open_pad
                 )
 
         # overlaps
@@ -1008,12 +1024,10 @@ class EmpiricalTrace:
                 )
 
                 path = Path(
-                    np.array(
-                        [
-                            self.xquad[j] + xpad * np.array([-1, 1, 1, -1, -1]),
-                            self.yquad[j] + ypad * np.array([-1, -1, 1, 1, -1]),
-                        ]
-                    ).T
+                    np.array([
+                        self.xquad[j] + xpad * np.array([-1, 1, 1, -1, -1]),
+                        self.yquad[j] + ypad * np.array([-1, -1, 1, 1, -1]),
+                    ]).T
                 )
 
                 _ = ax.add_patch(
