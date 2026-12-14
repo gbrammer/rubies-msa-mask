@@ -602,15 +602,15 @@ class Planner:
         if debug:
             print("xx center: ", (sample).sum())
 
-        rowi = np.cast[int](np.floor(row)) - 1
-        coli = np.cast[int](np.floor(col))
+        rowi = np.asarray(np.floor(row), dtype=int) - 1
+        coli = np.asarray(np.floor(col), dtype=int)
 
         if 0:
             slits = [f"{qi} {c} {r}" for qi, r, c in zip(shut["quad"], rowi, coli)]
-            bad_slits = np.in1d(slits, self.smask.BAD_SHUTTERS)
+            bad_slits = np.isin(slits, self.smask.BAD_SHUTTERS)
         else:
-            slits = np.cast[int](1e6 * shut["quad"] + 1000 * coli + rowi).tolist()
-            bad_slits = np.in1d(slits, self.smask.BAD_SHUTTERS_IX)
+            slits = np.asarray(1e6 * shut["quad"] + 1000 * coli + rowi, dtype=int).tolist()
+            bad_slits = np.isin(slits, self.smask.BAD_SHUTTERS_IX)
 
         # 3-shutter slitlets
         if 1:
@@ -622,19 +622,21 @@ class Planner:
             ]:
                 for coff in [0]:  # [1,0,-1]:
                     # xslits = [f'{qi} {c} {r}' for qi, r, c in zip(shut['quad'], rowi+roff, coli+coff)]
-                    xslits = np.cast[int](
-                        1e6 * shut["quad"] + 1000 * (coli + coff) + (rowi + roff)
+                    xslits = np.asarray(
+                        1e6 * shut["quad"] + 1000 * (coli + coff) + (rowi + roff),
+                        dtype=int,
                     ).tolist()
-                    bad_slits |= np.in1d(xslits, self.smask.BAD_SHUTTERS_IX)
+                    bad_slits |= np.isin(xslits, self.smask.BAD_SHUTTERS_IX)
         else:
             # Swap rows, columns
             for roff in [0]:
                 for coff in [1, 0, -1]:  # [1,0,-1]:
                     # xslits = [f'{qi} {c} {r}' for qi, r, c in zip(shut['quad'], rowi+roff, coli+coff)]
-                    xslits = np.cast[int](
-                        1e6 * shut["quad"] + 1000 * (coli + coff) + (rowi + roff)
+                    xslits = np.asarray(
+                        1e6 * shut["quad"] + 1000 * (coli + coff) + (rowi + roff),
+                        dtype=int,
                     ).tolist()
-                    bad_slits |= np.in1d(xslits, self.smask.BAD_SHUTTERS_IX)
+                    bad_slits |= np.isin(xslits, self.smask.BAD_SHUTTERS_IX)
 
         if valid_shutters:
             sample &= ~bad_slits

@@ -20,7 +20,7 @@ def make_apt_shutter_csv(shutter_table, slitlet=[2,1,0], name='test'):
     with open(plan_utils.data_path('all_closed.csv')) as fp:
         lines = fp.readlines()[1:]
 
-    data = np.array([np.cast[int](line.strip().split(',')) for line in lines])
+    data = np.array([np.asarray(line.strip().split(','), dtype=int) for line in lines])
     
     for s in shutter_table:
         qi = s['shutter_quadrant']
@@ -409,7 +409,7 @@ class ShutterTable():
             stuck_open = self.smask.stuck_open
 
         for s in stuck_open:
-            q, r, c = np.cast[int](s.split())
+            q, r, c = np.asarray(s.split(), dtype=int)
             self.stuck_open_paths.append(self.pr.slitlet_path(waves=self.waves, shutter_quadrant=q,
                                     shutter_row=r, shutter_column=c, pad=0))
 
@@ -580,20 +580,20 @@ class ShutterTable():
 
         used_slits = BAD_SHUTTERS_IX*1
         for roff in [3,2,1,0,-1]:
-            used_slits = np.append(used_slits, np.cast[int](sh['shutter_quadrant']*1.e6 + 1000*sh['shutter_row'] + sh['shutter_column']+roff)[self.ok_prism])
+            used_slits = np.append(used_slits, np.asarray(sh['shutter_quadrant']*1.e6 + 1000*sh['shutter_row'] + sh['shutter_column']+roff, dtype=int)[self.ok_prism])
             
         #NR = 4096*2
         qr = np.random.randint(1, high=4, size=NR, dtype=int)
         rr = np.random.randint(1, high=365, size=NR, dtype=int)
         cr = np.random.randint(1, high=171, size=NR, dtype=int)
         
-        slits = np.cast[int](1e6*qr + 1000*rr + cr).tolist()
-        bad_slits = np.in1d(slits, used_slits)
+        slits = np.asarray(1e6*qr + 1000*rr + cr, dtype=int).tolist()
+        bad_slits = np.isin(slits, used_slits)
         for roff in [2,1,0,]:
             for coff in [0]: #[1,0,-1]:
                 #xslits = [f'{qi} {c} {r}' for qi, r, c in zip(shut['quad'], rowi+roff, coli+coff)]
-                xslits = np.cast[int](1e6*qr + 1000*(rr+coff) + cr+roff).tolist()
-                bad_slits |= np.in1d(xslits, used_slits)
+                xslits = np.asarray(1e6*qr + 1000*(rr+coff) + cr+roff, dtype=int).tolist()
+                bad_slits |= np.isin(xslits, used_slits)
         
         xr = (rr[:,None] - sh['shutter_row'][self.ok_prism])
         xc = (cr[:,None] - sh['shutter_column'][self.ok_prism])

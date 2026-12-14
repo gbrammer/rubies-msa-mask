@@ -9,7 +9,7 @@ from matplotlib.path import Path
 
 from grizli import utils
 
-from scipy.spatial import ConvexHull
+from scipy.spatial import ConvexHull, cKDTree
 from scipy.interpolate import LinearNDInterpolator
 
 import astropy.units as u
@@ -64,6 +64,65 @@ def closed_trace_path(xtrace, ytrace, ypad, xpad=None, **kwargs):
     )
 
     return closed_path
+
+
+def extrapolate_local_linear(coo, values, targets, max_dist=4.5, nnear=60):
+    """
+    Local linear extrapolation of a smoothly varying trace parameter.
+
+    For each target (row, column) within ``max_dist`` shutters of the nearest
+    sample in ``coo``, fit ``value = a + b*row + c*col`` to the ``nnear`` nearest
+    samples and evaluate it at the target.  Targets further away get NaN.
+
+    Used to fill shutters just outside the convex hull of the empirical trace
+    samples, where ``LinearNDInterpolator`` returns NaN.
+
+    Parameters
+    ----------
+    coo : array (Ns, 2)
+        Sample coordinates (shutter_row, shutter_column)
+
+    values : array (Ns,) or (Ns, Np)
+        Sample values, one column per parameter
+
+    targets : array (Nt, 2)
+        Target coordinates
+
+    Returns
+    -------
+    out : array (Nt, Np)
+        Extrapolated values, NaN where the target is too far from the samples
+    """
+    values = np.asarray(values, dtype=float)
+    if values.ndim == 1:
+        values = values[:, None]
+
+    targets = np.atleast_2d(targets)
+    out = np.full((len(targets), values.shape[1]), np.nan)
+    if len(targets) == 0:
+        return out
+
+    ok = np.isfinite(values).all(axis=1)
+    coo = np.asarray(coo, dtype=float)[ok]
+    values = values[ok]
+    if len(coo) < 3:
+        return out
+
+    tree = cKDTree(coo)
+    dist, _ = tree.query(targets)
+    k = min(nnear, len(coo))
+
+    for j in np.where(dist <= max_dist)[0]:
+        _, idx = tree.query(targets[j], k=k)
+        A = np.array([np.ones(k), coo[idx, 0], coo[idx, 1]]).T
+        if np.linalg.matrix_rank(A) < 3:
+            # degenerate (e.g. all samples in one row/column): nearest value
+            out[j] = values[idx[0]]
+            continue
+        coef, *_ = np.linalg.lstsq(A, values[idx], rcond=None)
+        out[j] = np.array([1.0, targets[j][0], targets[j][1]]) @ coef
+
+    return out
 
 
 class PrismTrace:
@@ -233,8 +292,8 @@ class PrismTrace:
                 continue
 
             xp, yp = tr
-            xpi = np.cast[int](np.round(xp))
-            ypi = np.cast[int](np.round(yp))
+            xpi = np.asarray(np.round(xp), dtype=int)
+            ypi = np.asarray(np.round(yp), dtype=int)
 
             ok = (xpi >= 0) & (xpi < 2048) & (ypi >= 0) & (ypi < 2048)
             if ok.sum() > 0:
@@ -467,10 +526,20 @@ class EmpiricalTrace:
         step=16,
         cstep=128,
         ncoarse=32,
+        extrapolate_max_dist=4.5,
+        extrapolate_nnear=60,
         **kwargs,
     ):
         """
         Build grating trace paths
+
+        Trace parameters are interpolated from the empirical slit cutout
+        metadata.  Shutters outside the convex hull of the samples (e.g., the
+        first/last columns of a quadrant) are filled by local linear
+        extrapolation if they are within ``extrapolate_max_dist`` shutters of a
+        sample.  Shutters that still have no trace on either detector are
+        flagged in ``self.no_trace`` and are not allocated by
+        ``allocate_shutters`` unless ``allow_no_trace=True``.
         """
         self.slit_meta = utils.read_catalog(
             plan_utils.data_path("slit_cutout_metadata_202504.fits")
@@ -511,6 +580,7 @@ class EmpiricalTrace:
         No = len(self.stab.smask.stuck_open_table)
 
         grating_paths = [[None, None] for i in range(N)]
+        n_extrap = [0, 0]
         coarse_grating_paths = [[None, None] for i in range(N)]
         so_grating_paths = [[None, None] for i in range(No)]
 
@@ -574,6 +644,43 @@ class EmpiricalTrace:
                     if p in ["wave_min", "wave_max", "x_min", "x_max"]:
                         self.stab.shutter_table[p].format = ".2f"
                         self.stab.shutter_table[p + suffix].format = ".2f"
+
+                # Extrapolate shutters just outside the sample hull
+                if extrapolate_max_dist > 0:
+                    svals = np.array([sub_meta[p][qsi] for p in params]).T
+
+                    xval = np.array(
+                        [self.stab.shutter_table[p][qxi] for p in params]
+                    ).T
+                    need = ~np.isfinite(xval).all(axis=1)
+                    if need.sum() > 0:
+                        ext = extrapolate_local_linear(
+                            coo, svals, cx.T[need],
+                            max_dist=extrapolate_max_dist,
+                            nnear=extrapolate_nnear,
+                        )
+                        filled = np.isfinite(ext).all(axis=1)
+                        jx = qxi[need][filled]
+                        for k, p in enumerate(params):
+                            self.stab.shutter_table[p][jx] = ext[filled, k]
+                            self.stab.shutter_table[p + suffix][jx] = ext[filled, k]
+
+                        n_extrap[i] += filled.sum()
+
+                    oval = np.array(
+                        [self.stab.smask.stuck_open_table[p][qoi] for p in params]
+                    ).T
+                    oneed = ~np.isfinite(oval).all(axis=1)
+                    if oneed.sum() > 0:
+                        ext = extrapolate_local_linear(
+                            coo, svals, co.T[oneed],
+                            max_dist=extrapolate_max_dist,
+                            nnear=extrapolate_nnear,
+                        )
+                        filled = np.isfinite(ext).all(axis=1)
+                        jo = np.where(qoi)[0][oneed][filled]
+                        for k, p in enumerate(params):
+                            self.stab.smask.stuck_open_table[p][jo] = ext[filled, k]
 
             miss = ~np.isfinite(self.stab.shutter_table["x_min"])
             miss |= (
@@ -649,6 +756,21 @@ class EmpiricalTrace:
                 so_grating_paths[j][i] = closed_trace_path(
                     xdet, ydet, stuck_open_pad
                 )
+
+        # Shutters without a trace on either detector.  The pairwise overlap
+        # test below can only flag pairs where both shutters have a trace path,
+        # so these would otherwise look like they overlap nothing.
+        self.no_trace = np.array(
+            [(gp[0] is None) & (gp[1] is None) for gp in grating_paths],
+            dtype=bool
+        )
+
+        msg = (
+            f"EmpiricalTrace: extrapolated traces for {n_extrap[0]} (NRS1) "
+            f"+ {n_extrap[1]} (NRS2) shutters outside the sample hull; "
+            f"{self.no_trace.sum()} / {N} shutters have no trace"
+        )
+        utils.log_comment(utils.LOGFILE, msg, verbose=(VERBOSITY > 0))
 
         # overlaps
         grating_olap = np.zeros((self.stab.N, self.stab.N), dtype=bool)
@@ -772,10 +894,22 @@ class EmpiricalTrace:
         randomize_fillers=False,
         randomize_min_extra=1,
         initial_mask=None,
+        allow_no_trace=False,
         **kwargs,
     ):
-        """ """
+        """
+        Allocate shutters by priority class subject to overlap constraints.
+
+        allow_no_trace : bool
+            If False (default), shutters without a computed trace on either
+            detector (``self.no_trace``) are not allocated as P1-3 or fillers,
+            since their overlaps with other spectra cannot be checked.  Forced
+            P0 sources are still allocated, with a warning.
+        """
         clean_mask = np.zeros(self.stab.N, dtype=bool)
+        no_trace = getattr(self, "no_trace", np.zeros(self.stab.N, dtype=bool))
+        if allow_no_trace:
+            no_trace = no_trace & False
         if initial_mask is not None:
             if isinstance(initial_mask, str):
                 initial_mask = self.clean_prism_mask(
@@ -821,6 +955,13 @@ class EmpiricalTrace:
             )
         
         clean_mask |= add_p0
+
+        if (add_p0 & no_trace).sum() > 0:
+            msg = (
+                "allocate_shutters: WARNING P0 shutters without trace (overlaps "
+                f"not checked): ids={list(self.stab.shutter_table['id'][add_p0 & no_trace])}"
+            )
+            utils.log_comment(utils.LOGFILE, msg, verbose=True)
         
         msg = f"     P0: {add_p0.sum():>9} shutters (extra id={force_p0_ids})"
         utils.log_comment(utils.LOGFILE, msg, verbose=(VERBOSITY > 0))
@@ -832,6 +973,7 @@ class EmpiricalTrace:
         test &= (self.grating_olap * is_p0).sum(axis=1) == 0
         test &= ~clean_mask
         test &= ~skip
+        test &= ~no_trace
         if not allow_primary_stuck_open:
             test &= ~self.stuck_olap
 
@@ -854,6 +996,7 @@ class EmpiricalTrace:
         test &= (self.grating_olap * (is_p0 | is_p1)).sum(axis=1) == 0
         test &= ~clean_mask
         test &= ~skip
+        test &= ~no_trace
         if not allow_primary_stuck_open:
             test &= ~self.stuck_olap
 
@@ -877,6 +1020,7 @@ class EmpiricalTrace:
         test &= ~clean_mask
         test &= ~skip
         test &= is_filler
+        test &= ~no_trace
         if not allow_filler_stuck_open:
             test &= ~self.stuck_olap
 

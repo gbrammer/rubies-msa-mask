@@ -24,7 +24,7 @@ def read_apt_shutter_csv(file):
     with open(file) as fp:
         lines = fp.readlines()[1:]
 
-    data = np.array([np.cast[int](line.strip().split(",")) for line in lines])
+    data = np.array([np.asarray(line.strip().split(","), dtype=int) for line in lines])
 
     q = data * 0
     q[:365, :171] = 1
@@ -58,7 +58,7 @@ def read_apt_shutter_csv_cube(file):
     with open(file) as fp:
         lines = fp.readlines()[1:]
 
-    data = np.array([np.cast[int](line.strip().split(",")) for line in lines])
+    data = np.array([np.asarray(line.strip().split(","), dtype=int) for line in lines])
 
     q = data * 0
     q[:365, :171] = 1
@@ -220,8 +220,9 @@ class ShutterMask:
             BAD_SHUTTERS += [
                 "{Q} {x} {y}".format(**row) for row in tab
             ]  # for q, x, y in zip(tab['Q'], tab['x'], tab['y'])]
-            BAD_SHUTTERS_IX += np.cast[int](
-                1e6 * tab["Q"] + 1000 * tab["x"] + tab["y"]
+            BAD_SHUTTERS_IX += np.asarray(
+                1e6 * tab["Q"] + 1000 * tab["x"] + tab["y"],
+                dtype=int,
             ).tolist()
 
             Nix_ = len(np.unique(BAD_SHUTTERS_IX))
@@ -238,8 +239,9 @@ class ShutterMask:
         tab, otab = read_apt_shutter_csv(file)
 
         BAD_SHUTTERS += ["{Q} {x} {y}".format(**row) for row in tab]
-        BAD_SHUTTERS_IX += np.cast[int](
-            1e6 * tab["Q"] + 1000 * tab["x"] + tab["y"]
+        BAD_SHUTTERS_IX += np.asarray(
+            1e6 * tab["Q"] + 1000 * tab["x"] + tab["y"],
+            dtype=int,
         ).tolist()
 
         BAD_SHUTTERS = np.unique(BAD_SHUTTERS).tolist()
